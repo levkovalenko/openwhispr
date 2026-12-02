@@ -24,7 +24,14 @@ export function pcm16PreviewWav(chunks, sampleRate) {
 }
 
 export class RemoteDictationPreview {
-  constructor({ sampleRate = 16000, request, onText, canSend, intervalMs = 2000, timeoutMs = 10000 }) {
+  constructor({
+    sampleRate = 16000,
+    request,
+    onText,
+    canSend,
+    intervalMs = 2000,
+    timeoutMs = 10000,
+  }) {
     this.sampleRate = sampleRate;
     this.request = request;
     this.onText = onText;
@@ -76,9 +83,11 @@ export class RemoteDictationPreview {
       this.text = [this.text, text.trim()].filter(Boolean).join(" ").slice(-20000);
       // Keep display updates ordered, and drain them before the normal stop IPC.
       const snapshot = this.text;
-      this.display = this.display.catch(() => {}).then(() => {
-        if (this.active) return this.onText(snapshot);
-      });
+      this.display = this.display
+        .catch(() => {})
+        .then(() => {
+          if (this.active) return this.onText(snapshot);
+        });
       await this.display;
     } catch {
       // A failed preview must not interfere with final transcription.
