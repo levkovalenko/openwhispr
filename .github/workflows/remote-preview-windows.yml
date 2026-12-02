@@ -1,0 +1,53 @@
+name: Remote preview Windows test build
+
+on:
+  push:
+    branches: [feature/remote-live-transcription]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: remote-preview-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-test-build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Test remote preview logic
+        run: node --test test/helpers/remoteDictationPreview.test.js
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Install dependencies
+        run: npm ci
+      - name: Check TypeScript
+        run: npm run typecheck
+      - name: Install Windows-specific renderer dependencies
+        run: npm install @rollup/rollup-win32-x64-msvc lightningcss-win32-x64-msvc @tailwindcss/oxide-win32-x64-msvc --no-save
+      - name: Prepare empty runtime configuration for local testing
+        shell: pwsh
+        run: |
+          if (!(Test-Path .env)) { New-Item -Path .env -ItemType File | Out-Null }
+      - name: Build unsigned Windows test installer
+        run: npm run build:win -- --publish never --config electron-builder.unsigned-win.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          BRAND_FONTS_REQUIRED: "0"
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Upload installer for manual testing
+        uses: actions/upload-artifact@v7
+        with:
+          name: openwhispr-remote-preview-windows-unsigned
+          path: dist/*.exe
+          if-no-files-found: error
+          retention-days: 14
