@@ -28,6 +28,7 @@ export class RemoteDictationPreview {
     sampleRate = 16000,
     request,
     onText,
+    onError,
     canSend,
     intervalMs = 2000,
     timeoutMs = 10000,
@@ -35,6 +36,7 @@ export class RemoteDictationPreview {
     this.sampleRate = sampleRate;
     this.request = request;
     this.onText = onText;
+    this.onError = onError;
     this.canSend = canSend;
     this.intervalMs = intervalMs;
     this.timeoutMs = timeoutMs;
@@ -89,7 +91,8 @@ export class RemoteDictationPreview {
           if (this.active) return this.onText(snapshot);
         });
       await this.display;
-    } catch {
+    } catch (error) {
+      if (this.active) this.onError?.(error);
       // A failed preview must not interfere with final transcription.
     } finally {
       clearTimeout(timeout);
