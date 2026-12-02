@@ -7,6 +7,7 @@ import type { DictationToneStyle } from "../config/toneStyle";
 import type { ScreenContextImage } from "../types/electron";
 
 export interface ReasoningConfig {
+  onPreviewText?: (text: string) => void;
   maxTokens?: number;
   temperature?: number;
   contextSize?: number;
