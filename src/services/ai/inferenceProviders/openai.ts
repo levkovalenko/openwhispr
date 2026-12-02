@@ -29,6 +29,7 @@ import {
 } from "../../../helpers/llmRequestTimeout.js";
 import { extractApiErrorMessage } from "../apiErrorMessage";
 import { wrapCleanupTranscript } from "../../../config/prompts";
+import { readPreviewCompletion } from "../readPreviewCompletion";
 import { openCodeSessionHeaders } from "../openCodeSession";
 import {
   asProviderError,
@@ -227,7 +228,9 @@ export const openaiProvider: InferenceProvider = {
       : resolveConfiguredOpenAIBase(resolvedProvider, config.baseUrl);
     const dialect = detectEndpointDialect(openAiBase);
     // These endpoints speak Chat Completions only — no /responses probe needed.
-    const chatOnly = isOpenRouter || !!dialect || isGeminiOpenAIBase(openAiBase);
+    const chatOnly =
+      isOpenRouter || !!dialect || isGeminiOpenAIBase(openAiBase) ||
+      (isCustomProvider && !!config.onPreviewText);
     const endpointCandidates: Array<{ url: string; type: "responses" | "chat"; base: string }> = [];
     for (const base of getCustomBaseCandidates(resolvedProvider, config.baseUrl, openAiBase)) {
       if (chatOnly) {
@@ -324,6 +327,7 @@ export const openaiProvider: InferenceProvider = {
             if (effort) requestBody.reasoning = { effort };
           } else {
             requestBody.messages = buildMessages(type);
+            if (config.onPreviewText) requestBody.stream = true;
             applyChatCompletionsParams(requestBody, {
               model,
               provider: resolvedProvider,
@@ -400,7 +404,9 @@ export const openaiProvider: InferenceProvider = {
           }
 
           readingBody = true;
-          const response = await res.json();
+          const response = config.onPreviewText && type === "chat"
+            ? await readPreviewCompletion(res, config.onPreviewText, controller.signal)
+            : await res.json();
           rememberPreference(base, type);
           return { response, base };
         } catch (error) {

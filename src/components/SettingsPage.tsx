@@ -569,6 +569,10 @@ function TranscriptionSection({
     (s) => s.setEnterpriseTranscriptionSetupMode
   );
   const selfHostedHeaders = useSettingsStore((s) => s.selfHostedSttHeaders.dictation);
+  const showRemoteTranscriptionPreview = useSettingsStore((s) => s.showRemoteTranscriptionPreview);
+  const setShowRemoteTranscriptionPreview = useSettingsStore(
+    (s) => s.setShowRemoteTranscriptionPreview
+  );
   const setSelfHostedSttHeaders = useSettingsStore((s) => s.setSelfHostedSttHeaders);
   const managed = useManagedScopeResolution("transcription", enterpriseTranscriptionSetupMode);
   const managedAvailable = useManagedScopeResolution("transcription", "managed");
@@ -823,15 +827,32 @@ function TranscriptionSection({
           {previewAvailable && renderPreviewToggle()}
 
           {effectiveTranscriptionMode === "self-hosted" && (
-            <SelfHostedPanel
-              service="transcription"
-              url={remoteTranscriptionUrl}
-              onUrlChange={setRemoteTranscriptionUrl}
-              model={remoteTranscriptionModel}
-              onModelChange={setRemoteTranscriptionModel}
-              headers={selfHostedHeaders}
-              onHeadersChange={(rows) => setSelfHostedSttHeaders("dictation", rows)}
-            />
+            <>
+              <SelfHostedPanel
+                service="transcription"
+                url={remoteTranscriptionUrl}
+                onUrlChange={setRemoteTranscriptionUrl}
+                model={remoteTranscriptionModel}
+                onModelChange={setRemoteTranscriptionModel}
+                headers={selfHostedHeaders}
+                onHeadersChange={(rows) => setSelfHostedSttHeaders("dictation", rows)}
+              />
+              {remoteTranscriptionModel !== "orukeet-v0.1.0" && (
+                <SettingsPanel>
+                  <SettingsPanelRow>
+                    <SettingsRow
+                      label={t("settingsPage.transcription.remotePreview")}
+                      description={t("settingsPage.transcription.remotePreviewDescription")}
+                    >
+                      <Toggle
+                        checked={showRemoteTranscriptionPreview}
+                        onChange={setShowRemoteTranscriptionPreview}
+                      />
+                    </SettingsRow>
+                  </SettingsPanelRow>
+                </SettingsPanel>
+              )}
+            </>
           )}
         </>
       )}

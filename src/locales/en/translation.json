@@ -3134,6 +3134,8 @@
       },
       "transcriptionPreview": "Live Transcription Preview",
       "transcriptionPreviewDescription": "Show transcription in a floating window before cleanup",
+      "remotePreview": "Remote live preview (experimental)",
+      "remotePreviewDescription": "Send short audio chunks to your configured server during dictation. This uses extra requests; the complete recording is still transcribed when you stop.",
       "aec": {
         "toggle": {
           "title": "Echo cancellation for meetings",
