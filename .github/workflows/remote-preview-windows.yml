@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: remote-preview-windows-${{ github.ref }}
@@ -51,3 +51,19 @@ jobs:
           path: dist/*.exe
           if-no-files-found: error
           retention-days: 14
+      - name: Publish standalone EXE to fork prerelease
+        if: github.repository == 'levkovalenko/openwhispr'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "remote-preview-" + $env:GITHUB_SHA.Substring(0,12)
+          $files = @(Get-ChildItem dist -File -Filter "*.exe" | Select-Object -ExpandProperty FullName)
+          if ($files.Count -eq 0) { throw "No Windows installer found" }
+          gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title "OpenWhispr Remote Preview (unsigned test)" --notes "Experimental unsigned Windows installer. TypeScript and targeted preview tests passed; not a production release."
+            if ($LASTEXITCODE -ne 0) { throw "Release creation failed" }
+          }
+          gh release upload $tag @files --repo $env:GITHUB_REPOSITORY --clobber
+          if ($LASTEXITCODE -ne 0) { throw "Installer upload failed" }
