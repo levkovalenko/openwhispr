@@ -61,6 +61,7 @@ import {
 } from "./ai/requestCancellation";
 import { openCodeSessionHeaders } from "./ai/openCodeSession";
 import { createStreamingThinkFilter } from "./ai/streamingThinkFilter";
+import { readPreviewCompletion } from "./ai/readPreviewCompletion";
 import { extractApiErrorMessage } from "./ai/apiErrorMessage";
 import {
   PROVIDER_ERROR_CODES,
@@ -445,6 +446,7 @@ class ReasoningService extends BaseReasoningService {
     ];
 
     const requestBody: any = { model, messages };
+    if (config.onPreviewText) requestBody.stream = true;
     applyChatCompletionsParams(requestBody, {
       model,
       provider: providerName,
@@ -540,7 +542,9 @@ class ReasoningService extends BaseReasoningService {
           });
         }
 
-        const jsonResponse = await res.json();
+        const jsonResponse = config.onPreviewText
+          ? await readPreviewCompletion(res, config.onPreviewText, controller.signal)
+          : await res.json();
 
         logger.logReasoning(`${providerName.toUpperCase()}_RAW_RESPONSE`, {
           hasResponse: !!jsonResponse,
