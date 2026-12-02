@@ -5,6 +5,7 @@ import {
 } from "../utils/sarvam.js";
 import { refreshEnterpriseIdentityForUse } from "../stores/enterpriseIdentityStore.ts";
 import { selfHostedSttRequest } from "./selfHostedSttHeaders.js";
+import { RemoteDictationPreview } from "./remoteDictationPreview.js";
 import i18n from "../i18n";
 import ReasoningService from "../services/ReasoningService";
 import {
@@ -1672,6 +1673,82 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     return Boolean(getSettings().useLocalWhisper) && !getManagedTranscriptionResolution();
   }
 
+  // Reuse the final self-hosted route, language and authentication headers.
+  // No new endpoint, inference backend or cloud cleanup is involved in previews.
+  _createRemotePreview(sampleRate) {
+    const settings = getSettings();
+    const model = resolveSelfHostedTranscriptionModel(settings);
+    if (!model || model === "orukeet-v0.1.0") return null;
+    const route = this.resolveBatchRoute(settings, model, this.getEffectiveSttLanguage(settings));
+    if (route.provider !== "self-hosted" || route.transport !== "http-batch") return null;
+    const endpoint = this.getTranscriptionEndpoint(route);
+    const headerRows = settings.selfHostedSttHeaders?.dictation || [];
+    const headersSnapshot = JSON.stringify(headerRows);
+    const request = selfHostedSttRequest(headerRows);
+    const accountId = usePolicyStore.getState().accountId;
+    const canSend = () => {
+      const current = getSettings();
+      const policy = usePolicyStore.getState();
+      return (
+        current.showRemoteTranscriptionPreview &&
+        !this.voiceAgentRequested &&
+        !getManagedTranscriptionResolution() &&
+        isSelfHostedTranscription(current) &&
+        current.remoteTranscriptionUrl === settings.remoteTranscriptionUrl &&
+        resolveSelfHostedTranscriptionModel(current) === model &&
+        JSON.stringify(current.selfHostedSttHeaders?.dictation || []) === headersSnapshot &&
+        this.getEffectiveSttLanguage(current) === this.getEffectiveSttLanguage(settings) &&
+        policy.status !== "loading" &&
+        !policy.localOnly &&
+        policy.accountId === accountId &&
+        isTranscriptionSelectionAllowed(
+          policy,
+          { mode: "self-hosted", provider: route.provider, model },
+          allowsPersonalDictationCleanup
+        )
+      );
+    };
+    if (!canSend()) return null;
+
+    const preview = new RemoteDictationPreview({
+      sampleRate,
+      canSend,
+      request: async (wav, signal) => {
+        const form = new FormData();
+        form.append("file", wav, "preview.wav");
+        form.append("model", model);
+        if (route.language) form.append("language", route.language);
+        form.append("response_format", "json");
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: request.headers,
+          // Never forward audio or credentials to a redirect target.
+          redirect: "error",
+          body: form,
+          signal,
+        });
+        if ([401, 403, 429].includes(response.status)) {
+          preview.stop();
+          return "";
+        }
+        if (!response.ok) throw new Error("Preview transcription failed");
+        const result = await response.json();
+        return typeof result?.text === "string" ? result.text : "";
+      },
+      onText: (text) => window.electronAPI?.updateDictationPreview?.(text),
+    });
+    const stopIfChanged = () => {
+      if (!canSend()) preview.stop();
+    };
+    const unsubscribePolicy = usePolicyStore.subscribe(stopIfChanged);
+    const unsubscribeSettings = useSettingsStore.subscribe(stopIfChanged);
+    this._remotePreviewUnsubscribe = () => {
+      unsubscribePolicy();
+      unsubscribeSettings();
+    };
+    return preview;
+  }
+
   // Offline local engines decode a renderer-captured 16 kHz WAV as-is, so the
   // batch recorder gets a PCM shadow (PcmTap). Online models commit their own
   // stream and every cloud lane wants the smaller WebM, so those get none.
@@ -1945,9 +2022,19 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       // Online models stream+commit during capture, so PCM runs even with preview off.
       const streamingCommit = useLocalWhisper && isNvidia && isOnlineParakeetModel(parakeetModel);
       this._streamingCommitActive = false;
-      if (this._runsLocalPreview() && (showTranscriptionPreview || streamingCommit)) {
+      const wantsRemotePreview =
+        !this._runsLocalPreview() &&
+        getSettings().showRemoteTranscriptionPreview &&
+        isSelfHostedTranscription(getSettings()) &&
+        !this.voiceAgentRequested &&
+        !getManagedTranscriptionResolution();
+      if ((this._runsLocalPreview() && (showTranscriptionPreview || streamingCommit)) || wantsRemotePreview) {
         try {
           this._previewAudioContext = new AudioContext({ sampleRate: 16000 });
+          const remotePreview = wantsRemotePreview
+            ? this._createRemotePreview(this._previewAudioContext.sampleRate)
+            : null;
+          this._remotePreview = remotePreview;
           this._previewSource = this._previewAudioContext.createMediaStreamSource(micStream);
           await this._previewAudioContext.audioWorklet.addModule(this.getWorkletBlobUrl());
 
@@ -1961,27 +2048,36 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
               this._previewFlushResolve?.();
               return;
             }
-            window.electronAPI?.sendDictationPreviewAudio?.(event.data);
+            if (wantsRemotePreview) remotePreview?.push(event.data);
+            else window.electronAPI?.sendDictationPreviewAudio?.(event.data);
           };
           this._previewSource.connect(this._previewProcessor);
 
-          const model = isNvidia
-            ? parakeetModel
-            : localTranscriptionProvider === "cohere"
-              ? cohereModel
-              : whisperModel;
-          const language = getBaseLanguageCode(getSettings().preferredLanguage);
-          window.electronAPI?.startDictationPreview?.({
-            provider: localTranscriptionProvider,
-            model,
-            language,
-            display: shouldDisplayDictationPreview(
-              showTranscriptionPreview,
-              this.voiceAgentRequested
-            ),
-          });
-          this._streamingCommitActive = streamingCommit;
+          if (wantsRemotePreview) {
+            remotePreview?.start();
+          } else {
+            const model = isNvidia
+              ? parakeetModel
+              : localTranscriptionProvider === "cohere"
+                ? cohereModel
+                : whisperModel;
+            const language = getBaseLanguageCode(getSettings().preferredLanguage);
+            window.electronAPI?.startDictationPreview?.({
+              provider: localTranscriptionProvider,
+              model,
+              language,
+              display: shouldDisplayDictationPreview(
+                showTranscriptionPreview,
+                this.voiceAgentRequested
+              ),
+            });
+            this._streamingCommitActive = streamingCommit;
+          }
         } catch (e) {
+          this._remotePreview?.stop();
+          this._remotePreview = null;
+          this._remotePreviewUnsubscribe?.();
+          this._remotePreviewUnsubscribe = null;
           logger.warn("Preview worklet setup failed", { error: e.message }, "audio");
         }
       }
@@ -7387,6 +7483,11 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
 
   async cleanupPreview(options = {}) {
     const { dismiss = false, showCleanup = false } = options;
+    const remotePreview = this._remotePreview;
+    this._remotePreview = null;
+    this._remotePreviewUnsubscribe?.();
+    this._remotePreviewUnsubscribe = null;
+    const remoteDisplaySettled = remotePreview?.stop();
 
     // Claim the session's nodes synchronously so a recording started during the
     // flush await can never have its fresh nodes torn down by this cleanup.
@@ -7418,6 +7519,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     }
     source?.disconnect();
     audioContext?.close().catch(() => {});
+    await remoteDisplaySettled;
     if (dismiss) {
       window.electronAPI?.dismissDictationPreview?.();
       return null;
