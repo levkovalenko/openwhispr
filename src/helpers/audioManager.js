@@ -1719,6 +1719,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         form.append("model", model);
         if (route.language) form.append("language", route.language);
         form.append("response_format", "json");
+        logger.info("Remote preview request", { bytes: wav.size }, "transcription");
         const response = await fetch(endpoint, {
           method: "POST",
           headers: request.headers,
@@ -1727,7 +1728,9 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
           body: form,
           signal,
         });
+        logger.info("Remote preview response", { status: response.status }, "transcription");
         if ([401, 403, 429].includes(response.status)) {
+          void window.electronAPI?.updateDictationPreview?.(`Preview HTTP ${response.status}`);
           preview.stop();
           return "";
         }
@@ -1736,6 +1739,9 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         return typeof result?.text === "string" ? result.text : "";
       },
       onText: (text) => window.electronAPI?.updateDictationPreview?.(text),
+      onError: (error) => {
+        logger.warn("Remote preview failed", { error: error?.name }, "transcription");
+      },
     });
     const stopIfChanged = () => {
       if (!canSend()) preview.stop();
@@ -2034,6 +2040,11 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       ) {
         try {
           this._previewAudioContext = new AudioContext({ sampleRate: 16000 });
+          if (wantsRemotePreview && this._previewAudioContext.state === "suspended") {
+            void this._previewAudioContext.resume().catch((error) => {
+              logger.warn("Remote preview audio resume failed", { error: error.message }, "audio");
+            });
+          }
           const remotePreview = wantsRemotePreview
             ? this._createRemotePreview(this._previewAudioContext.sampleRate)
             : null;
@@ -2057,7 +2068,15 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
           this._previewSource.connect(this._previewProcessor);
 
           if (wantsRemotePreview) {
-            remotePreview?.start();
+            if (remotePreview) {
+              // Keep Chromium pulling the worklet even in a hidden renderer.
+              this._previewProcessor.connect(this._previewAudioContext.destination);
+              void window.electronAPI?.updateDictationPreview?.("Listening…");
+              remotePreview.start();
+              logger.info("Remote preview started", {}, "audio");
+            } else {
+              logger.warn("Remote preview route or policy unavailable", {}, "audio");
+            }
           } else {
             const model = isNvidia
               ? parakeetModel
@@ -3335,6 +3354,18 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         {
           ...config,
           busyWaitMs: DICTATION_MODEL_BUSY_WAIT_MS,
+          ...(getSettings().showRemoteTranscriptionPreview &&
+          isSelfHostedTranscription(getSettings()) &&
+          !config?.requiresAgent &&
+          !config?.responseFormat
+            ? {
+                onPreviewText: (partial) => {
+                  if (this.isProcessing) {
+                    void window.electronAPI?.updateDictationPreview?.(partial);
+                  }
+                },
+              }
+            : {}),
         },
         onScriptHandled
       );
