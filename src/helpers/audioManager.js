@@ -2028,7 +2028,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         isSelfHostedTranscription(getSettings()) &&
         !this.voiceAgentRequested &&
         !getManagedTranscriptionResolution();
-      if ((this._runsLocalPreview() && (showTranscriptionPreview || streamingCommit)) || wantsRemotePreview) {
+      if (
+        (this._runsLocalPreview() && (showTranscriptionPreview || streamingCommit)) ||
+        wantsRemotePreview
+      ) {
         try {
           this._previewAudioContext = new AudioContext({ sampleRate: 16000 });
           const remotePreview = wantsRemotePreview
