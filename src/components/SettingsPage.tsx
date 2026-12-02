@@ -570,7 +570,9 @@ function TranscriptionSection({
   );
   const selfHostedHeaders = useSettingsStore((s) => s.selfHostedSttHeaders.dictation);
   const showRemoteTranscriptionPreview = useSettingsStore((s) => s.showRemoteTranscriptionPreview);
-  const setShowRemoteTranscriptionPreview = useSettingsStore((s) => s.setShowRemoteTranscriptionPreview);
+  const setShowRemoteTranscriptionPreview = useSettingsStore(
+    (s) => s.setShowRemoteTranscriptionPreview
+  );
   const setSelfHostedSttHeaders = useSettingsStore((s) => s.setSelfHostedSttHeaders);
   const managed = useManagedScopeResolution("transcription", enterpriseTranscriptionSetupMode);
   const managedAvailable = useManagedScopeResolution("transcription", "managed");
@@ -826,27 +828,30 @@ function TranscriptionSection({
 
           {effectiveTranscriptionMode === "self-hosted" && (
             <>
-            <SelfHostedPanel
-              service="transcription"
-              url={remoteTranscriptionUrl}
-              onUrlChange={setRemoteTranscriptionUrl}
-              model={remoteTranscriptionModel}
-              onModelChange={setRemoteTranscriptionModel}
-              headers={selfHostedHeaders}
-              onHeadersChange={(rows) => setSelfHostedSttHeaders("dictation", rows)}
-            />
-            {remoteTranscriptionModel !== "orukeet-v0.1.0" && (
-              <SettingsPanel>
-                <SettingsPanelRow>
-                  <SettingsRow
-                    label={t("settingsPage.transcription.remotePreview", { defaultValue: "Remote live preview (experimental)" })}
-                    description={t("settingsPage.transcription.remotePreviewDescription", { defaultValue: "Send short audio chunks to your configured server during dictation. This uses extra requests; the complete recording is still transcribed when you stop." })}
-                  >
-                    <Toggle checked={showRemoteTranscriptionPreview} onChange={setShowRemoteTranscriptionPreview} />
-                  </SettingsRow>
-                </SettingsPanelRow>
-              </SettingsPanel>
-            )}
+              <SelfHostedPanel
+                service="transcription"
+                url={remoteTranscriptionUrl}
+                onUrlChange={setRemoteTranscriptionUrl}
+                model={remoteTranscriptionModel}
+                onModelChange={setRemoteTranscriptionModel}
+                headers={selfHostedHeaders}
+                onHeadersChange={(rows) => setSelfHostedSttHeaders("dictation", rows)}
+              />
+              {remoteTranscriptionModel !== "orukeet-v0.1.0" && (
+                <SettingsPanel>
+                  <SettingsPanelRow>
+                    <SettingsRow
+                      label={t("settingsPage.transcription.remotePreview")}
+                      description={t("settingsPage.transcription.remotePreviewDescription")}
+                    >
+                      <Toggle
+                        checked={showRemoteTranscriptionPreview}
+                        onChange={setShowRemoteTranscriptionPreview}
+                      />
+                    </SettingsRow>
+                  </SettingsPanelRow>
+                </SettingsPanel>
+              )}
             </>
           )}
         </>
