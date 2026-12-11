@@ -14,6 +14,7 @@ export const MEETING_STREAMING_PROVIDER_IDS = [
   "deepgram",
   "corti",
   "tinfoil",
+  "zoom",
   "sarvam",
   "elevenlabs",
 ];
@@ -32,6 +33,17 @@ const resolveModel = (provider, selectedModel) =>
   provider.models.find((model) => model.default || model.id === provider.defaultModel)?.id ??
   provider.models[0]?.id;
 
+export function resolveMeetingLocalModel({
+  localProvider,
+  whisperModel,
+  parakeetModel,
+  cohereModel,
+}) {
+  if (localProvider === "nvidia") return parakeetModel || "parakeet-tdt-0.6b-v3";
+  if (localProvider === "cohere") return cohereModel || "cohere-transcribe-03-2026";
+  return whisperModel || "base";
+}
+
 export function resolveMeetingTranscriptionOptions({
   transcriptionMode,
   language,
@@ -41,6 +53,8 @@ export function resolveMeetingTranscriptionOptions({
   cohereModel,
   selectedProvider,
   selectedModel,
+  remoteTranscriptionUrl = "",
+  remoteTranscriptionModel = "",
   byokProviders,
   managedProviders,
   sarvamMode,
@@ -52,12 +66,12 @@ export function resolveMeetingTranscriptionOptions({
     return {
       provider: "local",
       localProvider,
-      localModel:
-        localProvider === "nvidia"
-          ? parakeetModel || "parakeet-tdt-0.6b-v3"
-          : localProvider === "cohere"
-            ? cohereModel || "cohere-transcribe-03-2026"
-            : whisperModel || "base",
+      localModel: resolveMeetingLocalModel({
+        localProvider,
+        whisperModel,
+        parakeetModel,
+        cohereModel,
+      }),
       language,
     };
   }
@@ -72,13 +86,19 @@ export function resolveMeetingTranscriptionOptions({
     };
   }
 
-  // These two are reachable from a settings copy the user never made by hand —
-  // the 1.6.10 follow-flag migration carried a dictation choice Note Recording
-  // cannot serve — so they are sentinels that MeetingRecordingMount translates,
-  // not English sentences. Anything after the colon is an argument.
+  // A self-hosted meeting is HTTP batch, not a registered realtime provider.
+  // Main validates the endpoint and never falls back to another provider.
   if (transcriptionMode === "self-hosted") {
-    throw new Error("unsupportedSelfHosted");
+    return {
+      provider: "self-hosted",
+      mode: "self-hosted",
+      remoteTranscriptionUrl,
+      model: remoteTranscriptionModel,
+      language,
+    };
   }
+
+  // Remaining routing sentinels are translated by MeetingRecordingMount.
 
   if (transcriptionMode !== "providers") {
     throw new Error(`Unsupported Note Recording transcription mode: ${transcriptionMode}`);

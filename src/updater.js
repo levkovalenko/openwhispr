@@ -1,12 +1,20 @@
 const { autoUpdater } = require("electron-updater");
 const UpdateHttpExecutor = require("./helpers/updateHttpExecutor");
+const packageMetadata = require("../package.json");
+const FORK_UPDATE_MESSAGE = "This is a Remote Meetings preview. Install updates from the fork releases page.";
 
 // electron-updater can only replace an AppImage on Linux; deb, rpm and tar.gz
 // installs are updated by the package manager instead.
 const isUpdaterSupported = process.platform !== "linux" || Boolean(process.env.APPIMAGE);
 
 class UpdateManager {
-  constructor({ getPolicy = null } = {}) {
+  constructor({
+    getPolicy = null,
+    manualForkBuild = packageMetadata.forkManualUpdates === true,
+    forkBuildId = packageMetadata.forkBuildId,
+  } = {}) {
+    this.manualForkBuild = manualForkBuild;
+    this.forkBuildId = forkBuildId;
     this.updateAvailable = false;
     this.updateDownloaded = false;
     this.lastUpdateInfo = null;
@@ -55,6 +63,11 @@ class UpdateManager {
   }
 
   setupAutoUpdater() {
+    if (this.manualForkBuild) {
+      autoUpdater.autoDownload = false;
+      autoUpdater.autoInstallOnAppQuit = false;
+      return;
+    }
     if (process.env.NODE_ENV === "development") {
       return;
     }
@@ -205,6 +218,7 @@ class UpdateManager {
   }
 
   async checkForUpdates() {
+    if (this.manualForkBuild) return { updateAvailable: false, message: FORK_UPDATE_MESSAGE };
     try {
       if (this.getPolicy) await this.refreshPolicy();
       if (!this._policyFailure() && this.requestCleanup) await this.requestCleanup;
@@ -279,6 +293,7 @@ class UpdateManager {
   }
 
   async downloadUpdate() {
+    if (this.manualForkBuild) return { success: false, message: FORK_UPDATE_MESSAGE };
     let started = false;
     try {
       if (process.env.NODE_ENV === "development") {
@@ -341,6 +356,7 @@ class UpdateManager {
   }
 
   async installUpdate() {
+    if (this.manualForkBuild) return { success: false, message: FORK_UPDATE_MESSAGE };
     try {
       if (process.env.NODE_ENV === "development") {
         return {
@@ -421,7 +437,8 @@ class UpdateManager {
         effectiveAutoUpdatesEnabled: this._automaticUpdatesSelected(),
         stagedUpdate: this.hasStagedUpdate(),
         isDevelopment: process.env.NODE_ENV === "development",
-        isSupported: isUpdaterSupported,
+        isSupported: isUpdaterSupported && !this.manualForkBuild,
+        ...(this.manualForkBuild && { manualForkBuild: true, forkBuildId: this.forkBuildId }),
       };
     } catch (error) {
       console.error("❌ Error getting update status:", error);
@@ -441,6 +458,7 @@ class UpdateManager {
   // What the toggle shows: the organization's choice, else the member's.
   _automaticUpdatesSelected() {
     return (
+      !this.manualForkBuild &&
       isUpdaterSupported &&
       this.updateMode !== "it_managed" &&
       (this.updateMode === "always_on" || this.autoUpdatesEnabled === true)
@@ -453,6 +471,7 @@ class UpdateManager {
 
   _eventsAllowed() {
     return (
+      !this.manualForkBuild &&
       this.updateMode !== null &&
       this.updateMode !== "it_managed" &&
       (this.checkEpoch === null || this.checkEpoch === this.workEpoch) &&
@@ -467,6 +486,7 @@ class UpdateManager {
   // a current verdict.
   _syncInstallOnQuit({ quitting = false } = {}) {
     autoUpdater.autoInstallOnAppQuit =
+      !this.manualForkBuild &&
       (quitting ? this.policyReady : this.updateMode !== null) &&
       this.updateMode !== "it_managed" &&
       !this.installDeferred;
@@ -614,6 +634,7 @@ class UpdateManager {
   // On macOS a finished download is handed to Squirrel.Mac, which installs it on any
   // quit from then on; MacUpdater records that hand-off in squirrelDownloadedUpdate.
   hasStagedUpdate() {
+    if (this.manualForkBuild) return false;
     return process.platform === "darwin" && autoUpdater.squirrelDownloadedUpdate === true;
   }
 
@@ -635,7 +656,7 @@ class UpdateManager {
   }
 
   checkForUpdatesOnStartup() {
-    if (process.env.NODE_ENV !== "development" && isUpdaterSupported) {
+    if (!this.manualForkBuild && process.env.NODE_ENV !== "development" && isUpdaterSupported) {
       this.startupCheckTimeout = setTimeout(() => {
         this.startupCheckTimeout = null;
         this._autoCheckForUpdates("Startup");

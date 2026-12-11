@@ -10,7 +10,6 @@ const modelRegistryData = require("../../src/models/modelRegistryData.json");
 // MeetingRecordingMount looks up. A healed legacy profile can reach any of them,
 // so an untranslated one would show a bare sentinel in the failure toast.
 const SENTINEL_KEYS = {
-  unsupportedSelfHosted: "unsupportedSelfHosted",
   unsupportedProvider: "unsupportedProvider",
   noProviderSelected: "noProviderSelected",
 };
@@ -96,13 +95,24 @@ test("BYOK OpenAI never downgrades to managed cloud when its key is unavailable"
 test("self-hosted mode never follows a stale Tinfoil provider", async () => {
   const { resolveMeetingTranscriptionOptions } = await load();
 
-  assert.throws(
-    () =>
-      resolveMeetingTranscriptionOptions({
-        ...baseOptions,
-        transcriptionMode: "self-hosted",
-      }),
-    { message: "unsupportedSelfHosted" }
+  assert.deepEqual(
+    resolveMeetingTranscriptionOptions({
+      ...baseOptions,
+      transcriptionMode: "self-hosted",
+      remoteTranscriptionUrl: "https://asr.example/v1",
+      remoteTranscriptionModel: "whisper-large-v3-turbo",
+    }),
+    {
+      provider: "self-hosted",
+      mode: "self-hosted",
+      remoteTranscriptionUrl: "https://asr.example/v1",
+      model: "whisper-large-v3-turbo",
+      language: "en",
+    }
+  );
+  assert.equal(
+    resolveMeetingTranscriptionOptions({ ...baseOptions, transcriptionMode: "self-hosted" }).provider,
+    "self-hosted"
   );
 });
 

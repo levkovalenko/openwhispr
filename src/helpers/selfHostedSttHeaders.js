@@ -1,7 +1,7 @@
 import { PROVIDER_ERROR_CODES, SELF_HOSTED_NAME, providerError } from "./providerHttpErrors.js";
 
 /** @typedef {{ name: string, value: string }} SelfHostedSttHeader */
-/** @typedef {{ dictation: SelfHostedSttHeader[], upload: SelfHostedSttHeader[] }} SelfHostedSttHeaders */
+/** @typedef {{ dictation: SelfHostedSttHeader[], upload: SelfHostedSttHeader[], meeting: SelfHostedSttHeader[] }} SelfHostedSttHeaders */
 
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const INVALID_HEADER_VALUE = /[^\t\x20-\x7e\x80-\xff]/;
@@ -48,7 +48,35 @@ export function parseSelfHostedSttHeaders(serialized) {
   try {
     parsed = serialized ? JSON.parse(serialized) : null;
   } catch {}
-  return { dictation: rowsOf(parsed?.dictation), upload: rowsOf(parsed?.upload) };
+  return {
+    dictation: rowsOf(parsed?.dictation),
+    upload: rowsOf(parsed?.upload),
+    meeting: rowsOf(parsed?.meeting),
+  };
+}
+
+/**
+ * Preserve editable blank rows on surfaces whose persisted headers are unchanged.
+ * @param {SelfHostedSttHeaders} current
+ * @param {string} serialized
+ * @returns {SelfHostedSttHeaders}
+ */
+export function reconcileSelfHostedSttHeaders(current, serialized) {
+  const published = parseSelfHostedSttHeaders(serialized);
+  for (const surface of ["dictation", "upload", "meeting"]) {
+    const saved = published[surface];
+    const currentRows = rowsOf(current?.[surface]);
+    const local = currentRows.filter(hasContent);
+    if (
+      local.length === saved.length &&
+      local.every(
+        (row, index) => row.name === saved[index].name && row.value === saved[index].value
+      )
+    ) {
+      published[surface] = currentRows;
+    }
+  }
+  return published;
 }
 
 /**
@@ -60,8 +88,11 @@ export function serializeSelfHostedSttHeaders(headers) {
   const kept = {
     dictation: rowsOf(headers.dictation).filter(hasContent),
     upload: rowsOf(headers.upload).filter(hasContent),
+    meeting: rowsOf(headers.meeting).filter(hasContent),
   };
-  return kept.dictation.length || kept.upload.length ? JSON.stringify(kept) : "";
+  return kept.dictation.length || kept.upload.length || kept.meeting.length
+    ? JSON.stringify(kept)
+    : "";
 }
 
 /**

@@ -2,10 +2,13 @@ import { useManagedScopeResolution } from "../../stores/enterpriseIdentityStore"
 import { ShieldCheck } from "../icons";
 import { EnterpriseAudioSettings } from "./EnterpriseAudioSettings";
 import { useRegistryVersion } from "../../hooks/useRegistryVersion";
-import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { Cloud, Key, Cpu, Network } from "../icons";
-import { useSettingsStore } from "../../stores/settingsStore";
+import {
+  selectMeetingLocalModel,
+  selectSavedMeetingLocalModel,
+  useSettingsStore,
+} from "../../stores/settingsStore";
 import { usePolicyModeOptions, usePolicySnapshot } from "../../hooks/usePolicy";
 import { isModeAllowedByPolicy } from "../../stores/policyRules";
 import { requestSignIn } from "../../utils/requestSignIn";
@@ -13,7 +16,9 @@ import { Button } from "../ui/button";
 import { InferenceModeSelector, SettingsRow } from "../ui/SettingsSection";
 import type { InferenceModeOption } from "../ui/SettingsSection";
 import { Toggle } from "../ui/toggle";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import TranscriptionModelPicker from "../TranscriptionModelPicker";
+import SelfHostedPanel from "../SelfHostedPanel";
 import type { InferenceMode } from "../../types/electron";
 import {
   getMeetingStreamingTranscriptionProviders,
@@ -54,6 +59,34 @@ function MeetingEchoCancellationRow() {
   );
 }
 
+// A stereo interface with the mic on its second input records silence on
+// Input 1 (#2893). A recording offers the switch once; it never makes it.
+export function MeetingMicChannelRow() {
+  const { t } = useTranslation();
+  const meetingMicChannel = useSettingsStore((s) => s.meetingMicChannel);
+  const setMeetingMicChannel = useSettingsStore((s) => s.setMeetingMicChannel);
+
+  return (
+    <SettingsRow
+      label={t("settings.meeting.micChannel.title")}
+      description={t("settings.meeting.micChannel.description")}
+    >
+      <Select
+        value={String(meetingMicChannel)}
+        onValueChange={(value) => setMeetingMicChannel(value === "1" ? 1 : 0)}
+      >
+        <SelectTrigger className="w-40" aria-label={t("settings.meeting.micChannel.title")}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="0">{t("settings.meeting.micChannel.input1")}</SelectItem>
+          <SelectItem value="1">{t("settings.meeting.micChannel.input2")}</SelectItem>
+        </SelectContent>
+      </Select>
+    </SettingsRow>
+  );
+}
+
 const noop = () => {};
 
 export function MeetingTranscriptionPanel() {
@@ -63,19 +96,14 @@ export function MeetingTranscriptionPanel() {
   const enterprise = useManagedScopeResolution("transcription", "managed", "realtime");
   const enterpriseAvailable = enterprise.kind === "managed";
 
+  const settings = useSettingsStore();
   const {
     isSignedIn,
     meetingTranscriptionMode,
     setMeetingTranscriptionMode,
     setMeetingUseLocalWhisper,
-    meetingWhisperModel,
-    setMeetingWhisperModel,
     meetingLocalTranscriptionProvider,
     setMeetingLocalTranscriptionProvider,
-    meetingParakeetModel,
-    setMeetingParakeetModel,
-    meetingCohereModel,
-    setMeetingCohereModel,
     meetingCloudTranscriptionProvider,
     setMeetingCloudTranscriptionProvider,
     meetingCloudTranscriptionModel,
@@ -83,8 +111,14 @@ export function MeetingTranscriptionPanel() {
     meetingCloudTranscriptionBaseUrl,
     setMeetingCloudTranscriptionBaseUrl,
     setMeetingCloudTranscriptionMode,
+    meetingRemoteTranscriptionUrl,
+    setMeetingRemoteTranscriptionUrl,
+    meetingRemoteTranscriptionModel,
+    setMeetingRemoteTranscriptionModel,
+    selfHostedSttHeaders,
+    setSelfHostedSttHeaders,
     enterpriseTranscriptionSetupMode,
-  } = useSettingsStore();
+  } = settings;
   const managed = useManagedScopeResolution(
     "transcription",
     enterpriseTranscriptionSetupMode,
@@ -132,10 +166,10 @@ export function MeetingTranscriptionPanel() {
       {
         id: "self-hosted",
         label: t("settingsPage.transcription.modes.selfHosted"),
-        description: t("settingsPage.transcription.modes.selfHostedDesc"),
+        description: t("settingsPage.transcription.modes.selfHostedMeetingDesc", {
+          defaultValue: "Live meeting transcription on your own OpenAI-compatible ASR server.",
+        }),
         icon: <Network className="w-4 h-4" />,
-        disabled: true,
-        badge: t("common.comingSoon"),
       },
     ],
     "transcription",
@@ -147,7 +181,6 @@ export function MeetingTranscriptionPanel() {
   );
   const handleTranscriptionModeSelect = (mode: InferenceMode) => {
     if (!isModeAllowed(mode)) return;
-    if (mode === "self-hosted") return;
     if (mode === "openwhispr" && !isSignedIn) {
       requestSignIn();
       return;
@@ -165,25 +198,6 @@ export function MeetingTranscriptionPanel() {
     setMeetingCloudTranscriptionMode(mode === "openwhispr" ? "openwhispr" : "byok");
   };
 
-  const handleLocalTranscriptionModelSelect = useCallback(
-    (modelId: string, providerId?: string) => {
-      const provider = providerId ?? meetingLocalTranscriptionProvider;
-      if (provider === "nvidia") {
-        setMeetingParakeetModel(modelId);
-      } else if (provider === "cohere") {
-        setMeetingCohereModel(modelId);
-      } else {
-        setMeetingWhisperModel(modelId);
-      }
-    },
-    [
-      meetingLocalTranscriptionProvider,
-      setMeetingParakeetModel,
-      setMeetingCohereModel,
-      setMeetingWhisperModel,
-    ]
-  );
-
   const renderTranscriptionPicker = (mode: "cloud" | "local") => (
     <TranscriptionModelPicker
       streamingOnly
@@ -192,14 +206,8 @@ export function MeetingTranscriptionPanel() {
       onCloudProviderSelect={setMeetingCloudTranscriptionProvider}
       selectedCloudModel={meetingCloudTranscriptionModel}
       onCloudModelSelect={setMeetingCloudTranscriptionModel}
-      selectedLocalModel={
-        meetingLocalTranscriptionProvider === "nvidia"
-          ? meetingParakeetModel
-          : meetingLocalTranscriptionProvider === "cohere"
-            ? meetingCohereModel
-            : meetingWhisperModel
-      }
-      onLocalModelSelect={handleLocalTranscriptionModelSelect}
+      selectedLocalModel={selectSavedMeetingLocalModel(settings)}
+      onLocalModelSelect={selectMeetingLocalModel}
       selectedLocalProvider={meetingLocalTranscriptionProvider}
       onLocalProviderSelect={setMeetingLocalTranscriptionProvider}
       useLocalWhisper={mode === "local"}
@@ -279,7 +287,19 @@ export function MeetingTranscriptionPanel() {
       {managed.kind === "manual" &&
         effectiveTranscriptionMode === "local" &&
         renderTranscriptionPicker("local")}
+      {managed.kind === "manual" && effectiveTranscriptionMode === "self-hosted" && (
+        <SelfHostedPanel
+          service="transcription"
+          url={meetingRemoteTranscriptionUrl}
+          onUrlChange={setMeetingRemoteTranscriptionUrl}
+          model={meetingRemoteTranscriptionModel}
+          onModelChange={setMeetingRemoteTranscriptionModel}
+          headers={selfHostedSttHeaders.meeting}
+          onHeadersChange={(rows) => setSelfHostedSttHeaders("meeting", rows)}
+        />
+      )}
       <MeetingSpeakerDetectionRow />
+      <MeetingMicChannelRow />
       <MeetingEchoCancellationRow />
     </div>
   );

@@ -1,10 +1,18 @@
 {
   "extends": "electron-builder.json",
   "extraMetadata": {
-    "windowsTrayIdentity": false
+    "windowsTrayIdentity": false,
+    "forkManualUpdates": true
   },
   "win": {
     "azureSignOptions": null,
     "forceCodeSigning": false
+  },
+  "publish": {
+    "provider": "github",
+    "owner": "levkovalenko",
+    "repo": "openwhispr",
+    "private": false,
+    "releaseType": "prerelease"
   }
 }

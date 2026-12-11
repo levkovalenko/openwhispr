@@ -44,7 +44,7 @@ function makeAutoUpdater({ offline = false } = {}) {
 
 // updater.js requires electron and child_process lazily (constructor, cleanup(),
 // Rosetta probe), so the mocks stay installed until afterEach.
-function createUpdateManager(autoUpdater) {
+function createUpdateManager(autoUpdater, options) {
   delete require.cache[updaterModulePath];
   Module._load = function loadWithMocks(request, parent, isMain) {
     if (request === "electron-updater") return { autoUpdater };
@@ -56,7 +56,7 @@ function createUpdateManager(autoUpdater) {
     return originalLoad.call(this, request, parent, isMain);
   };
   const UpdateManager = require(updaterModulePath);
-  return new UpdateManager();
+  return new UpdateManager(options);
 }
 
 function makeRendererWindow(sent) {
@@ -241,4 +241,31 @@ test("a Linux AppImage is supported, but deb/rpm/tar.gz installs never touch the
   assert.match(result.message, /package manager/);
 
   packaged.cleanup();
+});
+
+test("unsigned fork preview never contacts or installs from the upstream updater", async () => {
+  const autoUpdater = makeAutoUpdater();
+  autoUpdater.setFeedURL = () => assert.fail("must not configure upstream updates");
+  autoUpdater.quitAndInstall = () => assert.fail("must not install an upstream update");
+  const manager = createUpdateManager(autoUpdater, {
+    manualForkBuild: true,
+    forkBuildId: "test123",
+  });
+  manager.setAutoUpdatesEnabled(true);
+  manager.checkForUpdatesOnStartup();
+  manager.updatePolicy({ success: true, managed: false, revision: 1 });
+  assert.equal(manager.startupCheckTimeout, null);
+  assert.equal(manager.updateCheckInterval, null);
+  assert.equal((await manager.checkForUpdates()).updateAvailable, false);
+  assert.equal((await manager.downloadUpdate()).success, false);
+  assert.equal((await manager.installUpdate()).success, false);
+  assert.equal(autoUpdater.calls, 0);
+  assert.equal(autoUpdater.downloads, 0);
+  assert.equal(autoUpdater.autoInstallOnAppQuit, false);
+  const status = await manager.getUpdateStatus();
+  assert.equal(status.isSupported, false);
+  assert.equal(status.manualForkBuild, true);
+  assert.equal(status.forkBuildId, "test123");
+  assert.equal(status.effectiveAutoUpdatesEnabled, false);
+  manager.cleanup();
 });
