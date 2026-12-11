@@ -41,7 +41,13 @@ async function transcribeSelfHostedMeetingChunk(
       }
       throw new Error(`Self-hosted meeting ASR returned HTTP ${response.status}.`);
     }
-    const data = await response.json();
+    let data;
+    try {
+      data = await response.json();
+    } catch {
+      signal?.throwIfAborted();
+      throw new Error("Self-hosted meeting ASR returned invalid JSON.");
+    }
     signal?.throwIfAborted();
     if (typeof data?.text !== "string") {
       throw new Error("Self-hosted meeting ASR returned no text field.");

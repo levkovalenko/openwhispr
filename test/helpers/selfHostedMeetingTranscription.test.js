@@ -66,3 +66,10 @@ test("rejects malformed responses rather than committing a false empty transcrip
     fetchImpl: async () => Response.json({ unexpected: true }),
   }), /no text field/);
 });
+
+test("invalid JSON does not expose a server response body", async () => {
+  await assert.rejects(transcribeSelfHostedMeetingChunk(Buffer.alloc(2), {
+    route,
+    fetchImpl: async () => new Response("sensitive upstream message"),
+  }), { message: "Self-hosted meeting ASR returned invalid JSON." });
+});

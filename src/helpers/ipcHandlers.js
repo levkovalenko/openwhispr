@@ -13363,7 +13363,12 @@ class IPCHandlers {
           error: error.message,
         });
         // The revocation that cut it off has already stopped the meeting, with its reason.
-        if (lease?.signal.aborted || meetingSelfHostedAbort?.signal.aborted || this._meetingAdmission?.activeRefusal()) return;
+        if (
+          lease?.signal.aborted ||
+          meetingSelfHostedAbort?.signal.aborted ||
+          this._meetingAdmission?.activeRefusal()
+        )
+          return;
         if (meetingLocalProvider === "self-hosted") meetingSelfHostedPartial = true;
         if (meetingLocalWin && !meetingLocalWin.isDestroyed()) {
           meetingLocalWin.webContents.send(
@@ -14296,9 +14301,10 @@ class IPCHandlers {
         }
 
         if (options.provider === "local" || options.provider === "self-hosted") {
-          const remoteRequest = options.provider === "self-hosted"
-            ? await resolveSelfHostedMeetingRequest(options)
-            : null;
+          const remoteRequest =
+            options.provider === "self-hosted"
+              ? await resolveSelfHostedMeetingRequest(options)
+              : null;
           checkStartSignal();
           await disconnectMeetingStreaming();
           // The reset clears the options and window this start already chose.
@@ -14807,7 +14813,10 @@ class IPCHandlers {
         if (meetingLocalMode) {
           try {
             await settleLocalMeetingTranscription();
-            if (!this._audioFeaturePolicy.activeFailure("meeting") && !meetingSelfHostedAbort?.signal.aborted)
+            if (
+              !this._audioFeaturePolicy.activeFailure("meeting") &&
+              !meetingSelfHostedAbort?.signal.aborted
+            )
               await transcribeAllLocalBuffers();
           } catch (err) {
             debugLogger.error("Local meeting final transcription failed", { error: err.message });
@@ -14844,7 +14853,12 @@ class IPCHandlers {
             retractedSegments
           );
 
-          return { success: true, transcript, diarizationSessionId, ...(partialTranscript && { partialTranscript: true }) };
+          return {
+            success: true,
+            transcript,
+            diarizationSessionId,
+            ...(partialTranscript && { partialTranscript: true }),
+          };
         }
 
         const partialTranscript = await disconnectMeetingStreaming({

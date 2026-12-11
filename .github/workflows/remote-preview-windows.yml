@@ -29,8 +29,8 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
       - name: Install dependencies
         run: npm ci
-      - name: Test meeting routing and scoped credentials
-        run: node --import tsx --test test/helpers/meetingTranscriptionRouting.test.js test/helpers/meetingStreamingProviders.test.js test/helpers/selfHostedSttHeaders.test.js
+      - name: Test meeting routing, scoped credentials, policy and capture lifecycle
+        run: node --import tsx --test test/helpers/meetingTranscriptionRouting.test.js test/helpers/meetingStreamingProviders.test.js test/helpers/selfHostedSttHeaders.test.js test/helpers/meetingLocalStopRace.test.js test/helpers/settingsStoreApiKeyUpdates.test.js test/helpers/productPolicy.test.js
       - name: Check TypeScript
         run: npm run typecheck
       - name: Install Windows-specific renderer dependencies

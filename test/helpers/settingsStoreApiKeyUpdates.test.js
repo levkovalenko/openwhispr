@@ -246,6 +246,7 @@ test("self-hosted headers hydrate, save per server and refresh across windows wi
   assert.deepEqual(state().selfHostedSttHeaders, {
     dictation: [{ name: "X-API-Key", value: "local-test-key" }],
     upload: [],
+    meeting: [],
   });
   t.mock.timers.enable({ apis: ["setTimeout"] });
 
@@ -259,12 +260,24 @@ test("self-hosted headers hydrate, save per server and refresh across windows wi
   assert.deepEqual(JSON.parse(saved.at(-1)), {
     dictation: [{ name: "X-API-Key", value: "local-test-key" }],
     upload: [{ name: "X-Upload-Key", value: "upload" }],
+    meeting: [],
+  });
+  assert.equal(context.storage.getItem("selfHostedSttHeaders"), null);
+
+  state().setSelfHostedSttHeaders("meeting", [{ name: "Authorization", value: "Bearer meeting" }]);
+  t.mock.timers.tick(1000);
+  await new Promise(setImmediate);
+  assert.deepEqual(JSON.parse(saved.at(-1)), {
+    dictation: [{ name: "X-API-Key", value: "local-test-key" }],
+    upload: [{ name: "X-Upload-Key", value: "upload" }],
+    meeting: [{ name: "Authorization", value: "Bearer meeting" }],
   });
   assert.equal(context.storage.getItem("selfHostedSttHeaders"), null);
 
   // Removing the last header (blank rows left behind included) deletes the secret.
   state().setSelfHostedSttHeaders("dictation", []);
   state().setSelfHostedSttHeaders("upload", [{ name: "", value: "" }]);
+  state().setSelfHostedSttHeaders("meeting", []);
   t.mock.timers.tick(1000);
   await new Promise(setImmediate);
   assert.equal(saved.at(-1), "");
@@ -274,5 +287,6 @@ test("self-hosted headers hydrate, save per server and refresh across windows wi
   assert.deepEqual(state().selfHostedSttHeaders, {
     dictation: [],
     upload: [{ name: "X-Other", value: "from-another-window" }],
+    meeting: [],
   });
 });

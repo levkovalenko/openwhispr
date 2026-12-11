@@ -109,6 +109,9 @@ function harness({
     let meetingLocalProvider = null;
     let meetingLocalModel = null;
     let meetingLocalLanguage = null;
+    let meetingSelfHostedRequest = null;
+    let meetingSelfHostedAbort = null;
+    let meetingSelfHostedPartial = false;
     let meetingLocalTranscribePromise = null;
     let decodingSystemAudioStart = null;
     let meetingDiarizationSegments = [];
@@ -365,14 +368,24 @@ test("start sets the mic alignment strategy from the plan, then from the start r
 
 // Runs the real local chunk decode over a stubbed engine whose result the
 // test releases, to see what reaches the meeting window afterwards.
-function chunkHarness({ entries = [localBufferEntry(Buffer.alloc(4), { capturedAt: 0 })] } = {}) {
+function chunkHarness({
+  entries = [localBufferEntry(Buffer.alloc(4), { capturedAt: 0 })],
+  selfHosted = false,
+} = {}) {
   const decode = deferred();
   const finals = [];
   const finalSegments = [];
   const suppressionWindows = [];
   const context = {
     _audioFeaturePolicy: { activeFailure: () => null },
-    parakeetManager: { transcribeLocalParakeet: () => decode.promise },
+    parakeetManager: { transcribeLocalParakeet: () => {
+      if (selfHosted) assert.fail("remote meeting must never load a local decoder");
+      return decode.promise;
+    } },
+    selfHosted,
+    AbortController,
+    transcribeSelfHostedMeetingChunk: require("../../src/helpers/selfHostedMeetingTranscription").transcribeSelfHostedMeetingChunk,
+    proxyFetch: async () => Response.json({ text: "remote meeting text" }),
     finals,
     finalSegments,
     suppressionWindows,
@@ -387,10 +400,21 @@ function chunkHarness({ entries = [localBufferEntry(Buffer.alloc(4), { capturedA
   vm.createContext(context);
   vm.runInContext(
     `
-    const meetingConnectionOptions = { language: "en" };
+    const meetingConnectionOptions = selfHosted
+      ? { provider: "self-hosted", mode: "self-hosted", language: "en" }
+      : { language: "en" };
     const meetingLocalBuffers = { mic: [], system: [] };
     const meetingLocalWin = { isDestroyed: () => false, webContents: { send: (channel, payload) => finals.push({ channel, payload }) } };
-    const meetingLocalProvider = "nvidia";
+    const meetingLocalProvider = selfHosted ? "self-hosted" : "nvidia";
+    const meetingSelfHostedRequest = selfHosted ? {
+      route: { transport: "http-batch", provider: "self-hosted", endpoint: "https://asr.example/v1/audio/transcriptions", model: "whisper", language: "en" },
+      headers: { authorization: "Bearer meeting-test" },
+    } : null;
+    const meetingSelfHostedAbort = selfHosted ? new AbortController() : null;
+    let meetingSelfHostedPartial = false;
+    const assertMeetingProductAllowed = () => {};
+    globalThis.abortRemoteMeeting = () => meetingSelfHostedAbort?.abort();
+    globalThis.isPartial = () => meetingSelfHostedPartial;
     const meetingLocalModel = "parakeet";
     const meetingLocalLanguage = "en";
     const LOCAL_MEETING_CHUNK_INTERVAL_MS = 5000;
@@ -808,4 +832,46 @@ test("speaker evidence follows the oldest decoding or queued system audio", asyn
   mic.resolve();
   await decoding;
   assert.equal(api.oldestPendingLocalSystemAudio(), T + 5000);
+});
+
+test("a remote meeting chunk uses HTTP instead of a local decoder and keeps its capture timestamps", async () => {
+  const { context, finalSegments } = chunkHarness({
+    selfHosted: true,
+    entries: [localBufferEntry(toInt16Buffer(tone(1000)), { capturedAt: T })],
+  });
+  let calls = 0;
+  context.proxyFetch = async (url, request) => {
+    calls++;
+    assert.equal(url, "https://asr.example/v1/audio/transcriptions");
+    assert.equal(request.headers.authorization, "Bearer meeting-test");
+    assert.equal(request.body.get("model"), "whisper");
+    return Response.json({ text: "remote meeting text" });
+  };
+  await context.transcribe("system");
+  assert.equal(calls, 1);
+  assert.equal(finalSegments[0].text, "remote meeting text");
+  assert.equal(finalSegments[0].source, "system");
+  assert.equal(finalSegments[0].timestamp, T);
+  assert.equal(finalSegments[0].endTimestamp, T + 1000);
+});
+
+test("remote meeting failures are visible and mark the transcript partial", async () => {
+  const { context, finals } = chunkHarness({ selfHosted: true });
+  context.proxyFetch = async () => new Response("", { status: 401 });
+  await context.transcribe();
+  assert.equal(context.isPartial(), true);
+  assert.deepEqual(plain(finals), [
+    { channel: "meeting-transcription-error", payload: "Self-hosted meeting ASR returned HTTP 401." },
+  ]);
+});
+
+test("a revoked remote meeting cannot commit an in-flight ASR result", async () => {
+  const { context, finals } = chunkHarness({ selfHosted: true });
+  const reply = deferred();
+  context.proxyFetch = () => reply.promise;
+  const pending = context.transcribe();
+  context.abortRemoteMeeting();
+  reply.resolve(Response.json({ text: "late result" }));
+  await pending;
+  assert.deepEqual(plain(finals), []);
 });

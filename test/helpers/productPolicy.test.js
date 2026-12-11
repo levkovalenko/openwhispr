@@ -264,3 +264,13 @@ test("an Anthropic-only workspace blocks platform web search and gates screensho
   single[3].managedContext = { inferenceScope: "dictationAgent" };
   assert.equal(allowed("process-enterprise-reasoning", single), false);
 });
+
+test("self-hosted meeting ASR is governed by the self-hosted mode, not cloud or BYOK", () => {
+  const policy = defaultDevicePolicy();
+  const options = { provider: "self-hosted", mode: "self-hosted", model: "whisper" };
+  const snapshot = { success: true, managed: true, policy };
+  policy.transcription.allowedModes = ["self-hosted"];
+  assert.equal(productOperationAllowed(snapshot, "1.12.5", "meeting-transcription", [options]), true);
+  policy.transcription.allowedModes = ["openwhispr", "providers", "local"];
+  assert.equal(productOperationAllowed(snapshot, "1.12.5", "meeting-transcription", [options]), false);
+});
