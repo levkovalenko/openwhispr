@@ -1,4 +1,5 @@
 const { parseSelfHostedSttHeaders, selfHostedSttRequest } = require("./selfHostedSttHeaders.js");
+const { transcribeSelfHostedMeetingChunk } = require("./selfHostedMeetingTranscription.js");
 const {
   registryData: modelRegistryData,
   getRunnableSpeechModel,
@@ -2322,6 +2323,7 @@ class IPCHandlers {
     if (
       this._meetingMicStreaming ||
       this._meetingSystemStreaming ||
+      this.getMeetingTranscriptionOptions?.()?.provider === "self-hosted" ||
       this._isRemoteMeetingStartInProgress?.()
     )
       this._stopMeetingForPolicy?.("policyRestricted");
@@ -6038,7 +6040,7 @@ class IPCHandlers {
     });
 
     const isMeetingSpeechModelInUse = (family, model) => {
-      if (!meetingLocalMode) return false;
+      if (!meetingLocalMode || meetingLocalProvider === "self-hosted") return false;
       const activeFamily = isSherpaLocalProvider(meetingLocalProvider) ? "parakeet" : "whisper";
       if (family && family !== activeFamily) return false;
       if (model == null || model === meetingLocalModel) return true;
@@ -7417,7 +7419,9 @@ class IPCHandlers {
     };
     const retainedSpeechModels = (inUse) => {
       const selected = Array.isArray(inUse) ? inUse : [];
-      return meetingLocalMode ? [...selected, meetingLocalModel] : selected;
+      return meetingLocalMode && meetingLocalProvider !== "self-hosted"
+        ? [...selected, meetingLocalModel]
+        : selected;
     };
     ipcMain.handle("list-retired-local-models", (_event, inUse) =>
       require("./retiredLocalModels").listRetiredLocalModels(
@@ -12694,6 +12698,10 @@ class IPCHandlers {
     let meetingLocalProvider = null;
     let meetingLocalModel = null;
     let meetingLocalLanguage = null;
+    // Snapshot the endpoint and scoped headers for the whole recording.
+    let meetingSelfHostedRequest = null;
+    let meetingSelfHostedAbort = null;
+    let meetingSelfHostedPartial = false;
     // The pass that is transcribing buffered audio, if any. Stop and rollback
     // await it: a pass that finished after the reset would push its finals into
     // the next session and send them to no window.
@@ -13127,6 +13135,27 @@ class IPCHandlers {
       return started;
     };
 
+    const resolveSelfHostedMeetingRequest = async (options) => {
+      assertMeetingProductAllowed(options);
+      if (!options.remoteTranscriptionUrl?.trim() || !options.model?.trim()) {
+        throw new Error("Configure the self-hosted server URL and model in Note Recording settings.");
+      }
+      const { resolveTranscriptionRoute } = await import("./transcriptionRoute.ts");
+      const route = resolveTranscriptionRoute({
+        policy: productPolicyState(this.effectivePolicyManager.getCurrent(), app.getVersion()),
+        settings: {
+          transcriptionMode: "self-hosted",
+          remoteTranscriptionUrl: options.remoteTranscriptionUrl,
+          remoteTranscriptionModel: options.model,
+        },
+        request: { effectiveLanguage: options.language },
+      });
+      if (route.transport !== "http-batch" || route.provider !== "self-hosted") {
+        throw new Error(route.message || "Invalid self-hosted meeting transcription endpoint.");
+      }
+      return { route, headers: selfHostedRequest("meeting", route).headers };
+    };
+
     const transcribeLocalMeetingChunk = async (source) => {
       if (this._meetingAdmission?.activeRefusal()) return;
       const chunk = describeLocalChunk(meetingLocalBuffers[source]);
@@ -13164,7 +13193,22 @@ class IPCHandlers {
 
       const wav = pcm16ToWav(pcm16k);
 
-      const transcribeChunk = () => {
+      const transcribeChunk = async () => {
+        if (meetingLocalProvider === "self-hosted") {
+          if (!meetingSelfHostedRequest || !meetingConnectionOptions || !meetingSelfHostedAbort) {
+            throw new Error("Self-hosted meeting transcription is no longer active.");
+          }
+          assertMeetingAllowed();
+          assertMeetingProductAllowed(meetingConnectionOptions);
+          const result = await transcribeSelfHostedMeetingChunk(wav, {
+            ...meetingSelfHostedRequest,
+            signal: meetingSelfHostedAbort.signal,
+            fetchImpl: proxyFetch,
+          });
+          assertMeetingAllowed();
+          assertMeetingProductAllowed(meetingConnectionOptions);
+          return result;
+        }
         if (isSherpaLocalProvider(meetingLocalProvider)) {
           return this.parakeetManager.transcribeLocalParakeet(wav, {
             model: meetingLocalModel,
@@ -13319,7 +13363,8 @@ class IPCHandlers {
           error: error.message,
         });
         // The revocation that cut it off has already stopped the meeting, with its reason.
-        if (lease?.signal.aborted || this._meetingAdmission?.activeRefusal()) return;
+        if (lease?.signal.aborted || meetingSelfHostedAbort?.signal.aborted || this._meetingAdmission?.activeRefusal()) return;
+        if (meetingLocalProvider === "self-hosted") meetingSelfHostedPartial = true;
         if (meetingLocalWin && !meetingLocalWin.isDestroyed()) {
           meetingLocalWin.webContents.send(
             "meeting-transcription-error",
@@ -13406,6 +13451,10 @@ class IPCHandlers {
       meetingLocalProvider = null;
       meetingLocalModel = null;
       meetingLocalLanguage = null;
+      meetingSelfHostedAbort?.abort();
+      meetingSelfHostedAbort = null;
+      meetingSelfHostedRequest = null;
+      meetingSelfHostedPartial = false;
       meetingPendingMicChunks = [];
       meetingSystemChunkReceivedAt = null;
       resetPendingMicFinals();
@@ -14022,6 +14071,11 @@ class IPCHandlers {
         return { success: false, error: `Unsupported provider: ${options.provider}` };
       }
 
+      if (options.provider === "self-hosted") {
+        await resolveSelfHostedMeetingRequest(options);
+        return { success: true };
+      }
+
       if (options.provider === "local") {
         const lease = await acquireLocalMeetingLease(options);
         if (lease) this._localModelPolicy.release(lease);
@@ -14241,14 +14295,21 @@ class IPCHandlers {
           });
         }
 
-        if (options.provider === "local") {
+        if (options.provider === "local" || options.provider === "self-hosted") {
+          const remoteRequest = options.provider === "self-hosted"
+            ? await resolveSelfHostedMeetingRequest(options)
+            : null;
+          checkStartSignal();
           await disconnectMeetingStreaming();
           // The reset clears the options and window this start already chose.
           meetingConnectionOptions = options;
           meetingConnectionWin = BrowserWindow.fromWebContents(event.sender);
           meetingLocalMode = true;
-          meetingLocalProvider = options.localProvider || "whisper";
-          meetingLocalModel = options.localModel || null;
+          meetingLocalProvider = remoteRequest ? "self-hosted" : options.localProvider || "whisper";
+          meetingSelfHostedRequest = remoteRequest;
+          meetingSelfHostedAbort = remoteRequest ? new AbortController() : null;
+          meetingSelfHostedPartial = false;
+          meetingLocalModel = remoteRequest ? options.model : options.localModel || null;
           meetingLocalLanguage = options.language || null;
           meetingLocalWin = BrowserWindow.fromWebContents(event.sender);
           meetingLocalBuffers = { mic: [], system: [] };
@@ -14676,6 +14737,7 @@ class IPCHandlers {
         meetingLocalMode ||
         meetingTranscriptionStartInProgress ||
         isMeetingStreamingConnected();
+      meetingSelfHostedAbort?.abort();
       meetingConnectionOptions = null;
       stopMeetingReconnect();
       this._activeEnterpriseAudioMeeting = false;
@@ -14745,7 +14807,7 @@ class IPCHandlers {
         if (meetingLocalMode) {
           try {
             await settleLocalMeetingTranscription();
-            if (!this._audioFeaturePolicy.activeFailure("meeting"))
+            if (!this._audioFeaturePolicy.activeFailure("meeting") && !meetingSelfHostedAbort?.signal.aborted)
               await transcribeAllLocalBuffers();
           } catch (err) {
             debugLogger.error("Local meeting final transcription failed", { error: err.message });
@@ -14763,6 +14825,7 @@ class IPCHandlers {
           const sessionSpeakerConfigSnapshot = this.activeMeetingSpeakerConfig;
           const noteIdSnapshot = meetingNoteId;
           const speakerIndexBaseSnapshot = meetingSpeakerIndexBase;
+          const partialTranscript = meetingSelfHostedPartial;
           this.activeMeetingSpeakerConfig = null;
           resetMeetingLocalState();
 
@@ -14781,7 +14844,7 @@ class IPCHandlers {
             retractedSegments
           );
 
-          return { success: true, transcript, diarizationSessionId };
+          return { success: true, transcript, diarizationSessionId, ...(partialTranscript && { partialTranscript: true }) };
         }
 
         const partialTranscript = await disconnectMeetingStreaming({

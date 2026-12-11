@@ -53,6 +53,8 @@ export function resolveMeetingTranscriptionOptions({
   cohereModel,
   selectedProvider,
   selectedModel,
+  remoteTranscriptionUrl = "",
+  remoteTranscriptionModel = "",
   byokProviders,
   managedProviders,
   sarvamMode,
@@ -84,13 +86,19 @@ export function resolveMeetingTranscriptionOptions({
     };
   }
 
-  // These two are reachable from a settings copy the user never made by hand —
-  // the 1.6.10 follow-flag migration carried a dictation choice Note Recording
-  // cannot serve — so they are sentinels that MeetingRecordingMount translates,
-  // not English sentences. Anything after the colon is an argument.
+  // A self-hosted meeting is HTTP batch, not a registered realtime provider.
+  // Main validates the endpoint and never falls back to another provider.
   if (transcriptionMode === "self-hosted") {
-    throw new Error("unsupportedSelfHosted");
+    return {
+      provider: "self-hosted",
+      mode: "self-hosted",
+      remoteTranscriptionUrl,
+      model: remoteTranscriptionModel,
+      language,
+    };
   }
+
+  // Remaining routing sentinels are translated by MeetingRecordingMount.
 
   if (transcriptionMode !== "providers") {
     throw new Error(`Unsupported Note Recording transcription mode: ${transcriptionMode}`);

@@ -4193,6 +4193,7 @@ declare global {
         >;
         provider?: string;
         model?: string;
+        remoteTranscriptionUrl?: string;
         sarvamMode?: SarvamMode;
         language?: string;
       }) => Promise<{ success: boolean; alreadyPrepared?: boolean } & PolicyFailureMetadata>;
@@ -4204,6 +4205,7 @@ declare global {
         >;
         provider?: string;
         model?: string;
+        remoteTranscriptionUrl?: string;
         sarvamMode?: SarvamMode;
         language?: string;
         noteId?: number | null;
