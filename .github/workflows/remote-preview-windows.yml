@@ -31,6 +31,8 @@ jobs:
         run: npm ci
       - name: Test meeting routing, scoped credentials, policy and capture lifecycle
         run: node --import tsx --test test/helpers/meetingTranscriptionRouting.test.js test/helpers/meetingStreamingProviders.test.js test/helpers/selfHostedSttHeaders.test.js test/helpers/meetingLocalStopRace.test.js test/helpers/settingsStoreApiKeyUpdates.test.js test/helpers/productPolicy.test.js
+      - name: Test selectable meeting settings and safe fork updates
+        run: node --import tsx --test test/components/meetingSelfHostedSettings.test.js test/helpers/updater.test.js test/helpers/updaterPolicy.test.js
       - name: Check TypeScript
         run: npm run typecheck
       - name: Install Windows-specific renderer dependencies
@@ -39,6 +41,8 @@ jobs:
         shell: pwsh
         run: |
           if (!(Test-Path .env)) { New-Item -Path .env -ItemType File | Out-Null }
+      - name: Stamp fork build identity
+        run: node -e "const fs = require('fs'); const p = 'electron-builder.unsigned-win.json'; const c = JSON.parse(fs.readFileSync(p, 'utf8')); const id = process.env.GITHUB_SHA.slice(0, 12); c.extraMetadata.forkBuildId = id; c.artifactName = 'OpenWhispr-Remote-Meetings-' + require('./package.json').version + '-' + id + '.exe'; fs.writeFileSync(p, JSON.stringify(c, null, 2));"
       - name: Build unsigned Windows test installer
         run: npm run build:win -- --publish never --config electron-builder.unsigned-win.json
         env:
@@ -64,7 +68,7 @@ jobs:
           if ($files.Count -eq 0) { throw "No Windows installer found" }
           gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $tag --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title "OpenWhispr Remote Preview (unsigned test)" --notes "Experimental unsigned Windows installer. TypeScript and targeted preview tests passed; not a production release."
+            gh release create $tag --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title "OpenWhispr Remote Meetings ($($env:GITHUB_SHA.Substring(0,12)))" --notes "Unsigned Windows preview with self-hosted meeting recording and remote dictation. The filename includes the exact source commit. Settings > Speech to Text > Note Recording > Self-Hosted. Manual fork updates only; no upstream auto-update. TypeScript and targeted tests passed."
             if ($LASTEXITCODE -ne 0) { throw "Release creation failed" }
           }
           gh release upload $tag @files --repo $env:GITHUB_REPOSITORY --clobber

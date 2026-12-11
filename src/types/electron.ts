@@ -1466,6 +1466,8 @@ export interface UpdateStatusResult {
   updateDownloaded: boolean;
   isDevelopment: boolean;
   isSupported: boolean;
+  manualForkBuild?: boolean;
+  forkBuildId?: string;
 }
 
 export interface UpdateInfoResult {

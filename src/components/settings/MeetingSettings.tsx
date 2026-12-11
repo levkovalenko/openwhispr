@@ -166,7 +166,9 @@ export function MeetingTranscriptionPanel() {
       {
         id: "self-hosted",
         label: t("settingsPage.transcription.modes.selfHosted"),
-        description: t("settingsPage.transcription.modes.selfHostedDesc"),
+        description: t("settingsPage.transcription.modes.selfHostedMeetingDesc", {
+          defaultValue: "Live meeting transcription on your own OpenAI-compatible ASR server.",
+        }),
         icon: <Network className="w-4 h-4" />,
       },
     ],

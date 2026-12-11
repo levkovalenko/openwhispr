@@ -4397,9 +4397,11 @@ EOF`,
                   <SettingsRow
                     label={t("settingsPage.general.updates.currentVersion")}
                     description={
-                      organizationManagesUpdates
-                        ? t("settingsPage.general.updates.itManaged")
-                        : updateStatus.isDevelopment
+                      updateStatus.manualForkBuild
+                        ? t("settingsPage.general.updates.forkManualUpdates", { defaultValue: "Remote Meetings preview. Install updates from the fork releases page." })
+                        : organizationManagesUpdates
+                          ? t("settingsPage.general.updates.itManaged")
+                          : updateStatus.isDevelopment
                           ? t("settingsPage.general.updates.devMode")
                           : !updateStatus.isSupported
                             ? t("settingsPage.general.updates.managedByPackageManager")
@@ -4418,8 +4420,11 @@ EOF`,
                         className="text-xs tabular-nums text-muted-foreground font-mono"
                       >
                         {currentVersion || t("settingsPage.general.updates.versionPlaceholder")}
+                        {updateStatus.forkBuildId && ` · ${updateStatus.forkBuildId}`}
                       </span>
-                      {organizationManagesUpdates ? (
+                      {updateStatus.manualForkBuild ? (
+                        <Badge variant="outline">Remote Meetings</Badge>
+                      ) : organizationManagesUpdates ? (
                         <Badge variant="outline">
                           {t("settingsPage.general.updates.managedBadge")}
                         </Badge>

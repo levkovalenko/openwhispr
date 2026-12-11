@@ -2233,6 +2233,7 @@
         "installAndRestart": "Установить и перезапустить",
         "latestVersion": "У вас установлена последняя версия",
         "managedByPackageManager": "Обновления устанавливаются через ваш менеджер пакетов",
+        "forkManualUpdates": "Сборка Remote Meetings. Устанавливайте обновления вручную из Releases форка.",
         "newVersion": "Доступна новая версия",
         "newVersionAvailable": "Доступна новая версия",
         "restarting": "Перезапуск...",
@@ -2359,6 +2360,7 @@
         "providersDesc": "Используйте свой API-ключ.",
         "localDesc": "Модели на устройстве. Полная приватность.",
         "selfHostedDesc": "Свой сервер в вашей сети.",
+        "selfHostedMeetingDesc": "Транскрибация встреч на собственном OpenAI-совместимом ASR-сервере.",
         "enterprise": "Корпоративное облако",
         "enterpriseDesc": "Аудио отправляется в собственное облако вашей организации."
       },

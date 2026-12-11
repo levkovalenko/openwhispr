@@ -51,6 +51,7 @@ async function mountSettingsPanel(
   t,
   {
     module,
+    exportName = "default",
     props,
     settings = {},
     secrets = {},
@@ -103,7 +104,7 @@ async function mountSettingsPanel(
   useSettingsStore.setState(secrets);
   const { usePolicyStore } = await vite.ssrLoadModule("/stores/policyStore.ts");
   if (policy) usePolicyStore.setState(policy);
-  const { default: Panel } = await vite.ssrLoadModule(module);
+  const Panel = (await vite.ssrLoadModule(module))[exportName];
   const { PanelVisibleProvider } = await vite.ssrLoadModule("/components/ui/usePanelVisible.ts");
   const { ToastContext } = await vite.ssrLoadModule("/components/ui/useToast.ts");
   t.mock.timers.enable({ apis: ["setTimeout"] });

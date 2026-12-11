@@ -2988,6 +2988,7 @@
         "installAndRestart": "Install & Restart",
         "latestVersion": "You're on the latest version",
         "managedByPackageManager": "Updates are installed through your package manager",
+        "forkManualUpdates": "Remote Meetings preview. Install updates manually from the fork releases page.",
         "newVersion": "A newer version is available",
         "newVersionAvailable": "New version available",
         "restarting": "Restarting...",
@@ -3112,6 +3113,7 @@
         "providersDesc": "Bring your own API key.",
         "localDesc": "On-device models. Fully private.",
         "selfHostedDesc": "Your own server on your network.",
+        "selfHostedMeetingDesc": "Live meeting transcription on your own OpenAI-compatible ASR server.",
         "enterprise": "Enterprise cloud",
         "enterpriseDesc": "Audio goes to your organization's own cloud."
       },
